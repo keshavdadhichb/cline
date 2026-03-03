@@ -21,7 +21,7 @@ export default function NewsCard({ article, index }) {
             <div className="news-card-number">{String(index + 1).padStart(2, '0')}</div>
             <h3 className="news-card-headline">{article.headline}</h3>
             <p className="news-card-summary">{article.simple_summary}</p>
-            {article.sectors && article.sectors.length > 0 && (
+            {Array.isArray(article.sectors) && article.sectors.length > 0 && (
                 <div className="news-card-sectors">
                     {article.sectors.slice(0, 4).map((s, i) => (
                         <span key={i} className="sector-tag">
