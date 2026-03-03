@@ -3,57 +3,49 @@
 import { useState, useEffect } from 'react';
 
 const INDICES = [
-    { label: 'NIFTY 50', symbol: '^NSEI' },
-    { label: 'SENSEX', symbol: '^BSESN' },
-    { label: 'BANK NIFTY', symbol: '^NSEBANK' },
-    { label: 'USD/INR', symbol: 'USDINR=X' },
+    { symbol: '^NSEI', label: 'NIFTY 50' },
+    { symbol: '^BSESN', label: 'SENSEX' },
+    { symbol: '^NSEBANK', label: 'BANK NIFTY' },
+    { symbol: 'USDINR=X', label: 'USD/INR' },
+];
+
+const DEFAULT_DATA = [
+    { label: 'NIFTY 50', value: '--', change: '--', direction: 'neutral' },
+    { label: 'SENSEX', value: '--', change: '--', direction: 'neutral' },
+    { label: 'BANK NIFTY', value: '--', change: '--', direction: 'neutral' },
+    { label: 'USD/INR', value: '--', change: '--', direction: 'neutral' },
 ];
 
 export default function MarketTicker() {
-    const [data, setData] = useState(null);
-    const [loading, setLoading] = useState(true);
+    const [data, setData] = useState(DEFAULT_DATA);
 
     useEffect(() => {
-        fetchMarketData();
-        const interval = setInterval(fetchMarketData, 60000); // refresh every 60s
+        const fetchMarket = () => {
+            fetch('/api/market')
+                .then((r) => r.json())
+                .then((result) => {
+                    if (result && Array.isArray(result.indices)) {
+                        setData(result.indices);
+                    }
+                })
+                .catch(() => { });
+        };
+
+        fetchMarket();
+        const interval = setInterval(fetchMarket, 60000);
         return () => clearInterval(interval);
     }, []);
 
-    async function fetchMarketData() {
-        try {
-            const res = await fetch('/api/market');
-            if (res.ok) {
-                const json = await res.json();
-                setData(json);
-            }
-        } catch (err) {
-            console.error('Market data fetch failed:', err);
-        } finally {
-            setLoading(false);
-        }
-    }
-
-    if (loading || !data) {
-        return (
-            <div className="market-ticker">
-                {INDICES.map((idx) => (
-                    <div key={idx.symbol} className="ticker-item">
-                        <span className="ticker-label">{idx.label}</span>
-                        <span className="ticker-value" style={{ opacity: 0.3 }}>--</span>
-                    </div>
-                ))}
-            </div>
-        );
-    }
+    const items = Array.isArray(data) ? data : DEFAULT_DATA;
 
     return (
         <div className="market-ticker">
-            {data.map((item) => (
+            {items.map((item) => (
                 <div key={item.label} className="ticker-item">
                     <span className="ticker-label">{item.label}</span>
                     <span className="ticker-value">{item.value}</span>
-                    <span className={`ticker-change ${item.changePercent >= 0 ? 'positive' : 'negative'}`}>
-                        {item.changePercent >= 0 ? '+' : ''}{item.changePercent}%
+                    <span className={`ticker-change ${item.direction === 'up' ? 'positive' : item.direction === 'down' ? 'negative' : ''}`}>
+                        {item.change}
                     </span>
                 </div>
             ))}

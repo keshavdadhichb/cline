@@ -3,83 +3,77 @@ import Parser from 'rss-parser';
 const parser = new Parser({
     timeout: 10000,
     headers: {
-        'User-Agent': 'Cline News App/1.0',
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
+        'Accept': 'application/rss+xml, application/xml, text/xml, */*',
     },
 });
 
 const RSS_FEEDS = [
-    {
-        url: 'https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms',
-        source: 'Economic Times',
-        category: 'markets',
-    },
-    {
-        url: 'https://www.moneycontrol.com/rss/marketreports.xml',
-        source: 'Moneycontrol',
-        category: 'markets',
-    },
-    {
-        url: 'https://www.livemint.com/rss/markets',
-        source: 'Livemint',
-        category: 'markets',
-    },
-    {
-        url: 'https://economictimes.indiatimes.com/news/economy/rssfeeds/1373380680.cms',
-        source: 'Economic Times',
-        category: 'economy',
-    },
-    {
-        url: 'https://feeds.feedburner.com/ndtvprofit-latest',
-        source: 'NDTV Profit',
-        category: 'business',
-    },
-    {
-        url: 'https://www.livemint.com/rss/news',
-        source: 'Livemint',
-        category: 'world',
-    },
-    {
-        url: 'https://economictimes.indiatimes.com/news/international/world-news/rssfeeds/56903495.cms',
-        source: 'Economic Times',
-        category: 'world',
-    },
+    { url: 'https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms', source: 'Economic Times' },
+    { url: 'https://economictimes.indiatimes.com/news/economy/rssfeeds/1373380680.cms', source: 'ET Economy' },
+    { url: 'https://www.moneycontrol.com/rss/latestnews.xml', source: 'Moneycontrol' },
+    { url: 'https://www.moneycontrol.com/rss/marketreports.xml', source: 'MC Markets' },
+    { url: 'https://www.livemint.com/rss/markets', source: 'Livemint' },
+    { url: 'https://www.livemint.com/rss/money', source: 'Livemint Money' },
+    { url: 'https://feeds.feedburner.com/ndtvprofit-latest', source: 'NDTV Profit' },
+    { url: 'https://www.business-standard.com/rss/markets-106.rss', source: 'Business Standard' },
+    { url: 'https://feeds.reuters.com/reuters/INbusinessNews', source: 'Reuters India' },
+    { url: 'https://feeds.reuters.com/reuters/businessNews', source: 'Reuters Global' },
 ];
 
 function stripHtml(html) {
     if (!html) return '';
-    return html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').trim();
+    return html
+        .replace(/<[^>]*>/g, '')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/\s+/g, ' ')
+        .trim();
 }
 
-export async function fetchAllFeeds() {
-    const results = [];
+function isRecentArticle(pubDate) {
+    if (!pubDate) return true;
+    const articleDate = new Date(pubDate);
+    const now = new Date();
+    const hoursDiff = (now - articleDate) / (1000 * 60 * 60);
+    return hoursDiff <= 48; // Only articles from last 48 hours
+}
 
-    const feedPromises = RSS_FEEDS.map(async (feed) => {
-        try {
-            const parsed = await parser.parseURL(feed.url);
-            const items = (parsed.items || []).slice(0, 10).map((item) => ({
-                title: stripHtml(item.title) || 'Untitled',
+async function fetchFeed(feedConfig) {
+    try {
+        const feed = await parser.parseURL(feedConfig.url);
+        return (feed.items || [])
+            .filter((item) => item.title && item.title.trim().length > 10)
+            .filter((item) => isRecentArticle(item.pubDate || item.isoDate))
+            .map((item) => ({
+                title: stripHtml(item.title),
                 description: stripHtml(item.contentSnippet || item.content || item.description || ''),
                 link: item.link || '',
                 pubDate: item.pubDate || item.isoDate || new Date().toISOString(),
-                source: feed.source,
-                category: feed.category,
+                source: feedConfig.source,
             }));
-            return items;
-        } catch (err) {
-            console.error(`Failed to fetch RSS from ${feed.source}: ${err.message}`);
-            return [];
-        }
-    });
+    } catch (err) {
+        console.warn(`Failed to fetch ${feedConfig.source}: ${err.message}`);
+        return [];
+    }
+}
 
-    const allItems = await Promise.allSettled(feedPromises);
+export async function fetchAllFeeds() {
+    const feedPromises = RSS_FEEDS.map((f) => fetchFeed(f));
+    const feedResults = await Promise.allSettled(feedPromises);
 
-    for (const result of allItems) {
-        if (result.status === 'fulfilled') {
-            results.push(...result.value);
+    let results = [];
+    for (const r of feedResults) {
+        if (r.status === 'fulfilled') {
+            results.push(...r.value);
         }
     }
 
-    // Sort by date, newest first
+    // Sort by date - most recent first
     results.sort((a, b) => new Date(b.pubDate) - new Date(a.pubDate));
 
     // Deduplicate by similar titles
@@ -93,5 +87,5 @@ export async function fetchAllFeeds() {
         }
     }
 
-    return deduped.slice(0, 30); // Max 30 articles to process
+    return deduped.slice(0, 25);
 }

@@ -1,111 +1,164 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-
-const model = genAI.getGenerativeModel({
-    model: 'gemini-2.0-flash',
-    generationConfig: {
-        temperature: 0.7,
-        topP: 0.9,
-        maxOutputTokens: 8192,
-        responseMimeType: 'application/json',
-    },
-});
+const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
 
 export async function simplifyNews(articles) {
     const articleList = articles
         .map(
             (a, i) =>
-                `[${i}] Title: ${a.title}\nSource: ${a.source}\nCategory: ${a.category}\nDescription: ${a.description}\nDate: ${a.pubDate}`
+                `[${i}] Title: ${a.title}\nDescription: ${a.description || 'N/A'}\nSource: ${a.source}\nDate: ${a.pubDate}`
         )
         .join('\n\n');
 
-    const prompt = `You are a financial news analyst who explains complex news in extremely simple language for someone with zero finance knowledge. You focus on Indian stock markets.
+    const prompt = `You are a sharp, witty Indian financial analyst who explains news like you're talking to your younger cousin who just started investing.
 
-Given these news articles, analyze each one and return a JSON array. For each article, provide:
+Your job: Take these news articles and break them down so ANYONE can understand — even if they've never opened a stock trading app.
 
-1. "id": the index number from the input
-2. "headline": a clear, concise headline (rewrite if needed for clarity)
-3. "simple_summary": explain what happened in 2-3 sentences using everyday language. No jargon. Imagine explaining to a 15-year-old.
-4. "why_it_matters": one paragraph explaining why an Indian investor should care about this
-5. "sectors_affected": array of objects with {"sector": "sector name", "impact": "positive" | "negative" | "neutral", "stocks": ["SYMBOL1", "SYMBOL2"]}. Sectors must be from: IT, Banking, Pharma, Auto, FMCG, Metals, Energy, Real Estate, Defence, Aviation, Telecom, Infrastructure
-6. "impact_level": "high" | "medium" | "low" based on how much this could affect Indian markets
-7. "category": "breaking" | "markets" | "economy" | "global" | "corporate" — pick the best fit
-8. "key_terms": array of objects with {"term": "word", "definition": "simple definition"} for any financial jargon mentioned
+Rules for how you explain:
+- Write like you're texting a friend. Casual, clear, no jargon.
+- Use desi analogies and references. ("Think of it like this — tariffs are basically like when your hostel mess increases food prices because onion prices went up. Everyone suffers.")
+- If something is complicated, use a "Socho aise" or "Think of it like" analogy
+- Use simple hinglish ONLY where it feels natural — don't force it. ("Market mein thoda panic hai" is fine, but keep most of it in English)
+- Be funny where appropriate but NEVER at the cost of accuracy
+- Explain WHY something matters for someone who has mutual funds or stocks in India
+- Mention specific companies/stocks that could be affected (Reliance, TCS, HDFC, Infosys, etc.)
+- NEVER use emojis. Not one. Zero. None.
+- Keep summaries short — 2-3 punchy sentences max
+- Headlines should be attention-grabbing but informative (not clickbait)
 
-CRITICAL RULES:
-- Do NOT use any emojis anywhere in any response
-- Use plain, conversational English
-- Be specific about which Indian stocks could be affected
-- If the news is about a global event, always connect it back to how it impacts India
-- Keep the simple_summary genuinely simple — no words like "volatility", "liquidity", "sentiment" without explaining them
-- Return ONLY valid JSON array, no markdown formatting
+For each article, return this JSON structure:
 
-Articles:
-${articleList}`;
+[
+  {
+    "headline": "A clear, slightly witty headline that tells you what happened",
+    "simple_summary": "2-3 sentences explaining what happened like you're telling a friend. Use an analogy if it helps.",
+    "why_it_matters": "1-2 sentences on why an Indian investor should care. Be specific.",
+    "sectors": [
+      {"name": "Sector Name", "impact": "+" or "-" or "~", "detail": "one line on what this means for this sector"}
+    ],
+    "impact_level": "high" or "medium" or "low",
+    "what_happened": "3-4 sentences going deeper. Use analogies. Make it crystal clear.",
+    "market_impact": {
+      "positive": ["Stock/fund that benefits and why in one line"],
+      "negative": ["Stock/fund that could suffer and why in one line"]
+    },
+    "key_terms": [
+      {"term": "Jargon word", "definition": "Dead simple explanation, like explaining to a 15-year-old"}
+    ],
+    "source": "source name from original",
+    "original_link": "original URL if available"
+  }
+]
+
+Here are the articles:
+
+${articleList}
+
+Return ONLY valid JSON array. No markdown, no backticks, no explanation outside JSON.`;
 
     try {
         const result = await model.generateContent(prompt);
         const text = result.response.text();
-        const parsed = JSON.parse(text);
-        return parsed;
-    } catch (err) {
-        console.error('Gemini simplifyNews error:', err.message);
-        // Return basic processed articles as fallback
-        return articles.map((a, i) => ({
-            id: i,
+        const cleaned = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+        const parsed = JSON.parse(cleaned);
+        return parsed.map((item, idx) => ({
+            ...item,
+            source: item.source || articles[idx]?.source || 'Unknown',
+            original_link: item.original_link || articles[idx]?.link || '#',
+            pubDate: articles[idx]?.pubDate || new Date().toISOString(),
+        }));
+    } catch (error) {
+        console.error('Gemini simplifyNews error:', error);
+        return articles.map((a) => ({
             headline: a.title,
-            simple_summary: a.description || 'Summary unavailable.',
-            why_it_matters: 'Analysis temporarily unavailable.',
-            sectors_affected: [],
-            impact_level: 'low',
-            category: a.category === 'world' ? 'global' : a.category,
+            simple_summary: a.description || 'Summary not available right now.',
+            why_it_matters: 'Analysis loading...',
+            sectors: [],
+            impact_level: 'medium',
+            what_happened: a.description || '',
+            market_impact: { positive: [], negative: [] },
             key_terms: [],
+            source: a.source || 'Unknown',
+            original_link: a.link || '#',
+            pubDate: a.pubDate || new Date().toISOString(),
         }));
     }
 }
 
 export async function generateDigest(processedArticles) {
+    const today = new Date();
+    const dateStr = today.toLocaleDateString('en-IN', {
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        timeZone: 'Asia/Kolkata',
+    });
+
     const summaries = processedArticles
         .slice(0, 15)
-        .map((a) => `- ${a.headline}: ${a.simple_summary}`)
+        .map((a) => `- ${a.headline}: ${a.simple_summary} [Sectors: ${a.sectors?.map(s => s.name).join(', ') || 'General'}]`)
         .join('\n');
 
-    const prompt = `You are a financial news analyst creating a morning briefing for Indian market investors. Write in extremely simple, everyday language.
+    const prompt = `You are writing a morning market briefing for young Indian investors. Today is ${dateStr}.
 
-Based on today's news summaries below, create a daily digest. Return a JSON object with:
+Here are today's top stories:
+${summaries}
 
-1. "date": today's date in "DD Month YYYY" format
-2. "greeting": a short, professional one-line greeting (no emojis)
-3. "top_three": array of 3 objects, each with {"title": "short title", "explanation": "2-3 sentence simple explanation connecting to Indian markets"}
-4. "sectors_to_watch": array of objects with {"sector": "name", "reason": "one line why"}
-5. "global_summary": a 3-4 sentence paragraph summarizing overnight global market movements and their potential India impact
-6. "term_of_the_day": {"term": "financial term", "definition": "simple 2-sentence definition that anyone can understand"}
-7. "market_outlook": one line simple outlook for the day
+Write a morning digest that feels like a sharp WhatsApp message from a smart friend who reads all the business news so you don't have to.
 
-CRITICAL RULES:
-- Do NOT use any emojis anywhere
-- Write like you're explaining to a smart friend who knows nothing about finance
-- Be specific — mention actual stock names, index levels, sector names
-- Return ONLY valid JSON, no markdown
+Rules:
+- Be casual, clear, and witty
+- Use simple language, analogies when helpful
+- Hinglish is fine where natural ("Aaj market thoda volatile lag raha hai")
+- NEVER use emojis. Absolutely zero emojis.
+- Be specific about Indian stocks, mutual funds, sectors
+- Make it actionable — what should someone watch today?
 
-Today's news:
-${summaries}`;
+Return this exact JSON:
+{
+  "date": "${dateStr}",
+  "greeting": "A casual one-liner morning greeting with a hint about today's market mood",
+  "top_stories": [
+    {
+      "title": "Catchy but informative title",
+      "summary": "3-4 sentences explaining the story simply. Use analogies if it helps. Be specific about which stocks or sectors are affected."
+    }
+  ],
+  "sectors_to_watch": [
+    {
+      "name": "Sector",
+      "outlook": "positive/negative/mixed",
+      "reason": "One clear sentence on why"
+    }
+  ],
+  "market_mood": "2-3 sentences on overall market vibe today. What's the general sentiment?",
+  "term_of_the_day": {
+    "term": "A financial term from today's news",
+    "definition": "Explain it like you're talking to someone who's never read a business newspaper"
+  }
+}
+
+Return ONLY valid JSON. No markdown, no backticks.`;
 
     try {
         const result = await model.generateContent(prompt);
         const text = result.response.text();
-        return JSON.parse(text);
-    } catch (err) {
-        console.error('Gemini generateDigest error:', err.message);
+        const cleaned = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+        return JSON.parse(cleaned);
+    } catch (error) {
+        console.error('Gemini digest error:', error);
         return {
-            date: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }),
-            greeting: 'Good morning. Here is your market briefing.',
-            top_three: [{ title: 'Digest temporarily unavailable', explanation: 'Please refresh in a few minutes.' }],
+            date: dateStr,
+            greeting: 'Good morning. Here is what is moving markets today.',
+            top_stories: processedArticles.slice(0, 3).map((a) => ({
+                title: a.headline,
+                summary: a.simple_summary,
+            })),
             sectors_to_watch: [],
-            global_summary: 'Global summary temporarily unavailable.',
-            term_of_the_day: { term: 'Market', definition: 'A place where stocks are bought and sold.' },
-            market_outlook: 'Check back shortly for today\'s outlook.',
+            market_mood: 'Check back later for the full analysis.',
+            term_of_the_day: null,
         };
     }
 }

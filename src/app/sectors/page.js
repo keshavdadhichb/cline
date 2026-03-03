@@ -3,107 +3,99 @@
 import { useState, useEffect } from 'react';
 import NewsCard from '@/components/NewsCard';
 
+const SECTORS = [
+    'IT', 'Banking', 'Pharma', 'Auto', 'FMCG', 'Metals',
+    'Energy', 'Real Estate', 'Defence', 'Aviation', 'Telecom', 'Infrastructure',
+];
+
 export default function SectorsPage() {
-    const [sectors, setSectors] = useState(null);
+    const [sectorData, setSectorData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [expandedSector, setExpandedSector] = useState(null);
-    const [error, setError] = useState(null);
 
     useEffect(() => {
-        async function fetchSectors() {
-            try {
-                const res = await fetch('/api/sectors');
-                if (!res.ok) {
-                    const data = await res.json();
-                    throw new Error(data.error || 'Failed to load sectors');
-                }
-                const data = await res.json();
-                setSectors(data);
-            } catch (err) {
-                setError(err.message);
-            } finally {
-                setLoading(false);
-            }
-        }
-        fetchSectors();
+        fetch('/api/sectors')
+            .then((r) => r.json())
+            .then((data) => setSectorData(data))
+            .catch(() => { })
+            .finally(() => setLoading(false));
     }, []);
 
-    function toggleSector(sectorName) {
-        setExpandedSector(expandedSector === sectorName ? null : sectorName);
-    }
-
-    function sentimentLabel(sentiment) {
-        if (sentiment === 'positive') return 'Positive';
-        if (sentiment === 'negative') return 'Negative';
-        return 'Neutral';
-    }
+    const getSectorInfo = (name) => {
+        if (!sectorData?.sectors) return { sentiment: 'neutral', stories: 0, articles: [] };
+        const key = name.toLowerCase();
+        const match = Object.entries(sectorData.sectors).find(
+            ([k]) => k.toLowerCase() === key || k.toLowerCase().includes(key) || key.includes(k.toLowerCase())
+        );
+        return match ? match[1] : { sentiment: 'neutral', stories: 0, articles: [] };
+    };
 
     return (
-        <>
+        <div>
             <div className="page-header">
-                <h1 className="page-title">SECTORS</h1>
+                <h1 className="page-title"><span className="page-title-accent">cline</span> / sectors</h1>
             </div>
 
-            {loading && (
+            {loading ? (
                 <div className="loading-container">
                     <div className="loading-spinner" />
-                    <span className="loading-text">Loading sector data</span>
+                    <span className="loading-text">loading sector data</span>
                 </div>
-            )}
-
-            {error && (
-                <div className="empty-state">
-                    <p className="empty-state-title">No sector data available</p>
-                    <p className="empty-state-desc">{error}</p>
-                </div>
-            )}
-
-            {sectors && (
-                <>
-                    <table className="sector-table">
-                        <thead>
-                            <tr>
-                                <th>Sector</th>
-                                <th>Sentiment</th>
-                                <th>Stories</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {sectors.map((sector) => (
-                                <tr key={sector.sector} onClick={() => toggleSector(sector.sector)}>
-                                    <td style={{ fontWeight: 500 }}>{sector.sector}</td>
-                                    <td>
-                                        <span className={`sector-sentiment ${sector.sentiment}`}>
-                                            {sentimentLabel(sector.sentiment)}
-                                        </span>
+            ) : (
+                <table className="sector-table">
+                    <thead>
+                        <tr>
+                            <th>Sector</th>
+                            <th>Sentiment</th>
+                            <th>Stories</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {SECTORS.map((sector) => {
+                            const info = getSectorInfo(sector);
+                            const isExpanded = expandedSector === sector;
+                            return (
+                                <tr key={sector}>
+                                    <td colSpan={isExpanded ? 3 : undefined}>
+                                        <div
+                                            onClick={() => setExpandedSector(isExpanded ? null : sector)}
+                                            style={{ cursor: 'pointer' }}
+                                        >
+                                            {!isExpanded && sector}
+                                            {isExpanded && (
+                                                <div className="sector-expanded">
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                                                        <strong>{sector}</strong>
+                                                        <span className={`sector-sentiment ${info.sentiment}`}>{info.sentiment}</span>
+                                                    </div>
+                                                    {info.summary && (
+                                                        <div className="sector-expanded-summary">{info.summary}</div>
+                                                    )}
+                                                    {info.articles && info.articles.length > 0 ? (
+                                                        info.articles.map((article, i) => (
+                                                            <NewsCard key={i} article={article} index={i} />
+                                                        ))
+                                                    ) : (
+                                                        <p className="text-small">No stories in this sector right now.</p>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
                                     </td>
-                                    <td>{sector.articleCount}</td>
+                                    {!isExpanded && (
+                                        <>
+                                            <td>
+                                                <span className={`sector-sentiment ${info.sentiment}`}>{info.sentiment}</span>
+                                            </td>
+                                            <td>{info.stories || 0}</td>
+                                        </>
+                                    )}
                                 </tr>
-                            ))}
-                        </tbody>
-                    </table>
-
-                    {expandedSector && (
-                        <div className="sector-expanded">
-                            <div className="section-header" style={{ marginTop: 'var(--space-lg)' }}>
-                                <span className="section-label">{expandedSector}</span>
-                            </div>
-
-                            {sectors
-                                .find((s) => s.sector === expandedSector)
-                                ?.articles.map((article, i) => (
-                                    <NewsCard key={i} article={article} index={`sector-${i}`} />
-                                ))}
-
-                            {sectors.find((s) => s.sector === expandedSector)?.articleCount === 0 && (
-                                <div className="empty-state" style={{ padding: 'var(--space-xl) 0' }}>
-                                    <p className="empty-state-desc">No news for this sector right now</p>
-                                </div>
-                            )}
-                        </div>
-                    )}
-                </>
+                            );
+                        })}
+                    </tbody>
+                </table>
             )}
-        </>
+        </div>
     );
 }

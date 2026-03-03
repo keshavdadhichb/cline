@@ -1,50 +1,41 @@
-'use client';
-
 import Link from 'next/link';
 
 function timeAgo(dateStr) {
+    if (!dateStr) return '';
     const now = new Date();
-    const then = new Date(dateStr);
-    const diffMs = now - then;
-    const diffMin = Math.floor(diffMs / 60000);
-    const diffHrs = Math.floor(diffMin / 60);
-    const diffDays = Math.floor(diffHrs / 24);
+    const date = new Date(dateStr);
+    const diff = Math.floor((now - date) / 1000);
 
-    if (diffMin < 1) return 'just now';
-    if (diffMin < 60) return `${diffMin} min ago`;
-    if (diffHrs < 24) return `${diffHrs} hr ago`;
-    return `${diffDays}d ago`;
-}
-
-function impactSymbol(impact) {
-    if (impact === 'positive') return '+';
-    if (impact === 'negative') return '-';
-    return '~';
+    if (diff < 60) return 'just now';
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+    if (diff < 172800) return 'yesterday';
+    return `${Math.floor(diff / 86400)}d ago`;
 }
 
 export default function NewsCard({ article, index }) {
+    const impactClass = article.impact_level === 'high' ? 'high' : article.impact_level === 'medium' ? 'medium' : 'low';
+
     return (
-        <Link href={`/article/${index}`} className="news-card" style={{ display: 'block', textDecoration: 'none' }}>
+        <Link href={`/article/${index}`} className="news-card">
+            <div className="news-card-number">{String(index + 1).padStart(2, '0')}</div>
             <h3 className="news-card-headline">{article.headline}</h3>
             <p className="news-card-summary">{article.simple_summary}</p>
-
-            {article.sectors_affected && article.sectors_affected.length > 0 && (
+            {article.sectors && article.sectors.length > 0 && (
                 <div className="news-card-sectors">
-                    {article.sectors_affected.slice(0, 4).map((sector, i) => (
+                    {article.sectors.slice(0, 4).map((s, i) => (
                         <span key={i} className="sector-tag">
-                            <span>{sector.sector}</span>
-                            <span className={`sector-impact ${sector.impact}`}>
-                                {impactSymbol(sector.impact)}
+                            {s.name}
+                            <span className={`sector-impact ${s.impact === '+' ? 'positive' : s.impact === '-' ? 'negative' : 'neutral'}`}>
+                                {s.impact}
                             </span>
                         </span>
                     ))}
                 </div>
             )}
-
             <div className="news-card-meta">
-                <span className={`impact-level ${article.impact_level}`}>
-                    {article.impact_level} impact
-                </span>
+                <span className={`impact-level ${impactClass}`}>{article.impact_level}</span>
+                <span className="news-card-source">{article.source}</span>
                 <span className="news-card-time">{timeAgo(article.pubDate)}</span>
             </div>
         </Link>
